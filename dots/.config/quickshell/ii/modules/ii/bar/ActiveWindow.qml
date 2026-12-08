@@ -13,8 +13,12 @@ Item {
     readonly property Toplevel activeWindow: ToplevelManager.activeToplevel
 
     property string activeWindowAddress: `0x${activeWindow?.HyprlandToplevel?.address}`
-    property bool focusingThisMonitor: HyprlandData.activeWorkspace?.monitor == monitor?.name
-    property var biggestWindow: HyprlandData.biggestWindowForWorkspace(HyprlandData.monitors[root.monitor?.id]?.activeWorkspace.id)
+    // Quickshell's native, event-driven Hyprland data. The polled HyprlandData singleton can go
+    // stale when apps that send frequent background Hyprland events race its debounced
+    // updateAll() and leave it on the workspace of the last successful poll
+    // (end-4/dots-hyprland#3631).
+    property bool focusingThisMonitor: Hyprland.focusedMonitor?.id == monitor?.id
+    property var biggestWindow: HyprlandData.biggestWindowForWorkspace(root.monitor?.activeWorkspace?.id)
 
     implicitWidth: colLayout.implicitWidth
 
