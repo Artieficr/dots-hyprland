@@ -10,18 +10,10 @@ QuickToggleModel {
     id: root
     name: Translation.tr("Cloudflare WARP")
 
-    toggled: false
+    toggled: Warp.connected
     icon: "cloud_lock"
     
-    mainAction: () => {
-        if (toggled) {
-            root.toggled = false
-            Quickshell.execDetached(["warp-cli", "disconnect"])
-        } else {
-            root.toggled = true
-            Quickshell.execDetached(["warp-cli", "connect"])
-        }
-    }
+    mainAction: () => Warp.toggle()
 
     Process {
         id: connectProc
@@ -66,10 +58,6 @@ QuickToggleModel {
                 }
                 if (warpStatusCollector.text.includes("Unable")) {
                     registrationProc.running = true
-                } else if (warpStatusCollector.text.includes("Connected")) {
-                    root.toggled = true
-                } else if (warpStatusCollector.text.includes("Disconnected")) {
-                    root.toggled = false
                 }
             }
         }

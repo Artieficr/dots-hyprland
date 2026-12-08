@@ -235,6 +235,14 @@ ContentPage {
                     Config.options.bar.utilButtons.showScreenRecord = checked;
                 }
             }
+            ConfigSwitch {
+                buttonIcon: "cloud_lock"
+                text: Translation.tr("Cloudflare WARP")
+                checked: Config.options.bar.utilButtons.showCloudflareWarpToggle
+                onCheckedChanged: {
+                    Config.options.bar.utilButtons.showCloudflareWarpToggle = checked;
+                }
+            }
         }
     }
 

@@ -1,4 +1,5 @@
 import qs
+import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import QtQuick
@@ -94,6 +95,24 @@ Item {
                     horizontalAlignment: Qt.AlignHCenter
                     fill: 0
                     text: Pipewire.defaultAudioSource?.audio?.muted ? "mic_off" : "mic"
+                    iconSize: Appearance.font.pixelSize.large
+                    color: Appearance.colors.colOnLayer2
+                }
+            }
+        }
+
+        // Cloudflare WARP status. Hidden until warp-cli reports a status, so it
+        // stays out of the bar on systems without WARP.
+        Loader {
+            active: Config.options.bar.utilButtons.showCloudflareWarpToggle
+            visible: active && Warp.available
+            sourceComponent: CircleUtilButton {
+                Layout.alignment: Qt.AlignVCenter
+                onClicked: Warp.toggle()
+                MaterialSymbol {
+                    horizontalAlignment: Qt.AlignHCenter
+                    fill: Warp.connected ? 1 : 0
+                    text: Warp.connected ? "cloud_lock" : Warp.status === "Connecting" ? "cloud_sync" : "cloud_off"
                     iconSize: Appearance.font.pixelSize.large
                     color: Appearance.colors.colOnLayer2
                 }
