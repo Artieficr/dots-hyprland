@@ -178,6 +178,23 @@ Singleton {
                         }
                     },
                 },
+                {
+                    "type": "function",
+                    "function": {
+                        "name": "web_search",
+                        "description": "Search the web. Returns the top results' titles, links and snippets. Use it for anything recent, version-specific or that you don't know for sure.",
+                        "parameters": {
+                            "type": "object",
+                            "properties": {
+                                "query": {
+                                    "type": "string",
+                                    "description": "The search query, as you'd type it into a search engine",
+                                },
+                            },
+                            "required": ["query"]
+                        }
+                    },
+                },
             ],
             "search": [],
             "none": [],
@@ -800,6 +817,32 @@ Singleton {
         }
     }
 
+    // Local SearXNG instance; its JSON API must be enabled (search.formats: json).
+    readonly property string searxngUrl: "http://localhost:8080"
+    readonly property int webSearchResultCount: 6
+
+    Process {
+        id: webSearchProc
+        property string query: ""
+        command: ["curl", "-s", "--max-time", "20", "-G", `${root.searxngUrl}/search`,
+            "--data-urlencode", `q=${query}`, "--data-urlencode", "format=json"]
+        stdout: StdioCollector {
+            id: webSearchCollector
+            onStreamFinished: {
+                let output;
+                try {
+                    const results = JSON.parse(webSearchCollector.text).results.slice(0, root.webSearchResultCount);
+                    output = results.length === 0 ? "No results."
+                        : results.map((r, i) => `${i + 1}. ${r.title}\n${r.url}\n${(r.content ?? "").slice(0, 300)}`).join("\n\n");
+                } catch (e) {
+                    output = `Search failed: SearXNG at ${root.searxngUrl} did not return results.`;
+                }
+                root.addFunctionOutputMessage("web_search", `Results for "${webSearchProc.query}":\n\n${output}`);
+                requester.makeRequest();
+            }
+        }
+    }
+
     function handleFunctionCall(name, args: var, message: AiMessageData) {
         if (name === "switch_to_search_mode") {
             const modelId = root.currentModelId;
@@ -828,6 +871,13 @@ Singleton {
             message.rawContent += contentToAppend;
             message.content += contentToAppend;
             message.functionPending = true; // Use thinking to indicate the command is waiting for approval
+        } else if (name === "web_search") {
+            if (!args.query || args.query.length === 0) {
+                addFunctionOutputMessage(name, Translation.tr("Invalid arguments. Must provide `query`."));
+                return;
+            }
+            webSearchProc.query = args.query;
+            webSearchProc.running = true;
         }
         else root.addMessage(Translation.tr("Unknown function call: %1").arg(name), "assistant");
     }
