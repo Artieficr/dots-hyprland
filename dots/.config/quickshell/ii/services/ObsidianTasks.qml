@@ -116,14 +116,26 @@ Singleton {
         command: ["bash", "-c", `d=$(dirname "$1"); while [ "$d" != / ]; do f="$d/.obsidian/plugins/obsidian-tasks-plugin/data.json"; [ -f "$f" ] && exec cat "$f"; d=$(dirname "$d"); done`, "_", root.filePath]
         stdout: StdioCollector {
             onStreamFinished: {
-                if (!this.text.trim()) return;
-                try {
+                if (this.text.trim()) try {
                     root.settings = Lib.settingsFromPluginData(JSON.parse(this.text));
                     root.tasks = Lib.parseFile(tasksFile.text(), root.settings); // The global filter may have changed
                 } catch (e) {
                     console.log("[ObsidianTasks] Couldn't read Tasks plugin settings: " + e);
                 }
+                root.notifyRemindersOnce();
             }
         }
+    }
+
+    // Open #reminder tasks that are due (scheduled date reached) or overdue, as notifications,
+    // once per boot: the kernel boot id in the marker file keeps shell restarts from repeating them
+    function notifyRemindersOnce() {
+        const body = t => Lib.plainText(t.description).replace(/^Reminder\s*/i, "");
+        const overdue = sections.overdue.filter(t => Lib.hasTag(t, "reminder"));
+        Quickshell.execDetached(["bash", "-c",
+            `b=$(cat /proc/sys/kernel/random/boot_id); [ "$(cat "$1" 2>/dev/null)" = "$b" ] && exit; echo "$b" > "$1"; shift; while [ $# -gt 1 ]; do notify-send -a "Obsidian Tasks" "$1" "$2"; shift 2; done`,
+            "_", FileUtils.trimFileProtocol(`${Directories.state}/user/obsidian-reminders-boot`),
+            ...[].concat(...overdue.map(t => [Translation.tr("Overdue reminder (due %1)").arg(t.due), body(t)])),
+            ...[].concat(...sections.reminders.map(t => [Translation.tr("Reminder"), body(t)]))]);
     }
 }
