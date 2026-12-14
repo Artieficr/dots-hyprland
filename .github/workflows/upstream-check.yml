@@ -1,0 +1,25 @@
+# Fails when end-4/dots-hyprland has commits that this fork's main lacks.
+# GitHub emails failed scheduled runs to whoever last changed the cron line.
+name: Upstream check
+
+on:
+  schedule:
+    - cron: "0 4 * * *" # 09:00 UTC+5
+  workflow_dispatch:
+
+jobs:
+  check:
+    if: github.repository == 'Artieficr/dots-hyprland'
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/compare/main...end-4:main" \
+            --jq '"\(.ahead_by) new upstream commit(s)", (.commits[] | "\(.sha[:8]) \(.commit.message | split("\n")[0])")' \
+            | tee "$GITHUB_STEP_SUMMARY" > out.txt
+          cat out.txt
+          if ! head -1 out.txt | grep -q '^0 '; then
+            echo "::error::$(head -1 out.txt)"
+            exit 1
+          fi
