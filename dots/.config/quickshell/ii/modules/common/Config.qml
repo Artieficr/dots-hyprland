@@ -506,6 +506,9 @@ Singleton {
                     property bool enable: false
                     property string path: "" // Absolute path to the .md file, ~ allowed
                 }
+                property JsonObject worldClock: JsonObject { // Fork: World clock tab
+                    property list<var> zones: [] // {zone: "Europe/Rome", name: "Milan"}, or a plain zone name
+                }
                 property JsonObject translator: JsonObject {
                     property bool enable: false
                     property int delay: 300 // Delay before sending request. Reduces (potential) rate limits and lag.

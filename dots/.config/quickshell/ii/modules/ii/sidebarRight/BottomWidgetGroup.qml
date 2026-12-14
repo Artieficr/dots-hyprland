@@ -36,6 +36,12 @@ Rectangle {
             "icon": "schedule",
             "widget": "pomodoro/PomodoroWidget.qml"
         },
+        {
+            "type": "worldClock",
+            "name": Translation.tr("World clock"),
+            "icon": "public",
+            "widget": "worldClock/WorldClockWidget.qml"
+        },
     ]
 
     Behavior on implicitHeight {
