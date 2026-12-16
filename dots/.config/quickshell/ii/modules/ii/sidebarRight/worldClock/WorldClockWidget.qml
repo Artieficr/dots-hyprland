@@ -11,9 +11,10 @@ import Quickshell
 import Quickshell.Io
 
 /**
- * Shows the time in a list of time zones at one moment: now, or a local date and time
- * set by hand (the edit toggle on the Local row). GNU date does the time zone math with the
- * system tz database, so daylight saving changes come from the tzdata package.
+ * Shows the time in a list of time zones at one moment: now, or one set by hand (the edit
+ * toggle on the Local row). While editing, every row's date and time can be changed and the
+ * others follow it. GNU date does the time zone math with the system tz
+ * database, so daylight saving changes come from the tzdata package.
  *
  * Saved entries are {zone, name, id}. Cities that aren't a zone's own name (Milan is in
  * Europe/Rome) are looked up online with Open-Meteo's geocoding API while adding, and
@@ -26,13 +27,11 @@ Item {
     readonly property var entries: Array.from(Config.options.sidebar.worldClock.zones)
         .map(e => typeof e === "string" ? { zone: e, name: cityName(e) } : e)
     readonly property var zones: [...new Set(entries.map(e => e.zone))]
-    property var results: ({}) // zone ("" = local) -> {offset, time, date, abbrev}
+    property var results: ({}) // zone ("" = local) -> {offset, time, date, abbrev, isoDate, hour, minute}
     property bool refreshPending: false
 
     property bool manual: false
-    property string manualDate: "" // YYYY-MM-DD, local
-    property int manualHour: 0
-    property int manualMinute: 0
+    property var manualTime: ({ zone: "", isoDate: "", hour: 0, minute: 0 }) // In the zone of the row edited last
     property bool pickerOpen: false
 
     property bool checkFailed: false
@@ -62,17 +61,19 @@ Item {
     onMinuteChanged: if (!manual) refresh()
     onZonesChanged: refresh()
     onTimeFormatChanged: refresh()
-    onManualDateChanged: refresh()
-    onManualHourChanged: refresh()
-    onManualMinuteChanged: refresh()
+    onManualTimeChanged: refresh()
     onManualChanged: {
         if (manual) { // Start from the current local time
             const now = new Date();
-            manualDate = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-            manualHour = now.getHours();
-            manualMinute = now.getMinutes();
+            manualTime = {
+                zone: "",
+                isoDate: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`,
+                hour: now.getHours(),
+                minute: now.getMinutes()
+            };
+        } else {
+            refresh();
         }
-        refresh();
     }
     Component.onCompleted: {
         refresh();
@@ -88,18 +89,30 @@ Item {
         return zone.split("/").pop().replace(/_/g, " ");
     }
 
+    // Date and time shown in a zone's row. The row edited last has them before date has run
+    function shownTime(zone) {
+        if (manual && manualTime.zone === zone) return manualTime;
+        const { isoDate, hour, minute } = results[zone] ?? { isoDate: "", hour: 0, minute: 0 };
+        return { zone, isoDate, hour, minute };
+    }
+
+    function edit(zone, change) { // change: any of {isoDate, hour, minute}
+        if (manual && results[zone]) manualTime = Object.assign({}, shownTime(zone), change);
+    }
+
     function refresh() {
         if (dateProc.running) {
             refreshPending = true;
             return;
         }
         dateProc.command = ["bash", "-c", `
-            t=$(date -d "$1" +%s) || exit 1
-            fmt="%z|$2|%a %d %b|%Z"
-            shift 2
+            t=$(env \${3:+"TZ=$3"} date -d "$1" +%s) || exit 1
+            fmt="%z|$2|%a %d %b|%Z|%F|%H|%M"
+            shift 3
             echo "|$(date -d @$t "+$fmt")"
             for z; do echo "$z|$(TZ=$z date -d @$t "+$fmt")"; done
-        `, "_", manual ? `${manualDate} ${pad(manualHour)}:${pad(manualMinute)}` : "now", timeFormat].concat(zones);
+        `, "_", manual ? `${manualTime.isoDate} ${pad(manualTime.hour)}:${pad(manualTime.minute)}` : "now", timeFormat,
+            manual ? manualTime.zone : ""].concat(zones);
         dateProc.running = true;
     }
 
@@ -196,8 +209,8 @@ Item {
             onStreamFinished: {
                 const res = {};
                 for (const line of text.trim().split("\n").filter(l => l.length > 0)) {
-                    const [zone, offset, time, date, abbrev] = line.split("|");
-                    res[zone] = { offset, time, date, abbrev };
+                    const [zone, offset, time, date, abbrev, isoDate, hour, minute] = line.split("|");
+                    res[zone] = { offset, time, date, abbrev, isoDate, hour: parseInt(hour), minute: parseInt(minute) };
                 }
                 if (res[""]) root.results = res;
             }
@@ -298,9 +311,10 @@ Item {
                 readonly property string zone: modelData.zone
                 readonly property bool isLocal: !root.adding && zone === ""
                 readonly property bool editing: isLocal && root.manual
-                // In 24h format Local always shows its time in the fields, so starting to edit only adds the frame
-                readonly property bool fieldTime: editing || (isLocal && root.timeFormat === "%H:%M")
-                readonly property var shownTime: (info?.time ?? "0:0").split(":").map(n => parseInt(n))
+                readonly property bool timeEditable: !root.adding && root.manual
+                // In 24h format the time is always shown in the fields, so starting to edit only adds the frames
+                readonly property bool fieldTime: timeEditable || (!root.adding && root.timeFormat === "%H:%M")
+                readonly property var shownTime: root.shownTime(zone)
                 readonly property var info: root.results[zone]
                 readonly property color textColor: isLocal ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnLayer1
                 readonly property color subtextColor: isLocal ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colSubtext
@@ -353,6 +367,7 @@ Item {
                         implicitHeight: nameColumn.implicitHeight
                         ColumnLayout {
                             id: nameColumn
+                            z: 1 // Above the drag area, so the date button gets its clicks
                             anchors.fill: parent
                             spacing: 0
                             StyledText {
@@ -362,43 +377,46 @@ Item {
                                 color: row.textColor
                                 text: row.modelData.name
                             }
-                            StyledText {
-                                id: subtitle
-                                visible: !row.editing
-                                Layout.fillWidth: true
-                                elide: Text.ElideRight
-                                font.pixelSize: Appearance.font.pixelSize.smaller
-                                color: row.subtextColor
-                                text: root.adding ? [row.modelData.detail, row.zone.replace(/_/g, " ")].filter(s => s).join("  •  ")
-                                    : row.info ? [row.info.date, /^[A-Za-z]/.test(row.info.abbrev) ? row.info.abbrev : "", row.zone ? root.diffText(row.zone) : ""].filter(s => s).join("  •  ") : ""
-                            }
-                            RippleButton { // Date, opens the picker; as tall as the subtitle it replaces, so the row doesn't shift
-                                visible: row.editing
-                                implicitHeight: subtitle.implicitHeight
-                                topPadding: 0
-                                bottomPadding: 0
-                                leftPadding: 4
-                                rightPadding: 6
-                                buttonRadius: Appearance.rounding.full
-                                colBackground: Appearance.colors.colSecondaryContainer
-                                colBackgroundHover: Appearance.colors.colSecondaryContainerHover
-                                onClicked: {
-                                    datePicker.value = root.manualDate;
-                                    datePicker.showMonthOf(root.manualDate);
-                                    root.pickerOpen = true;
+                            RowLayout {
+                                spacing: 6
+                                RippleButton { // Date, opens the picker; as tall as the subtitle, so the row doesn't shift
+                                    visible: row.timeEditable
+                                    implicitHeight: subtitle.implicitHeight
+                                    topPadding: 0
+                                    bottomPadding: 0
+                                    leftPadding: 4
+                                    rightPadding: 6
+                                    buttonRadius: Appearance.rounding.full
+                                    colBackground: Appearance.colors.colSecondaryContainer
+                                    colBackgroundHover: Appearance.colors.colSecondaryContainerHover
+                                    onClicked: {
+                                        datePicker.zone = row.zone;
+                                        datePicker.value = row.shownTime.isoDate;
+                                        datePicker.showMonthOf(row.shownTime.isoDate);
+                                        root.pickerOpen = true;
+                                    }
+                                    contentItem: RowLayout {
+                                        spacing: 4
+                                        MaterialSymbol {
+                                            text: "calendar_month"
+                                            iconSize: Appearance.font.pixelSize.smaller
+                                            color: Appearance.colors.colOnSecondaryContainer
+                                        }
+                                        StyledText {
+                                            font.pixelSize: Appearance.font.pixelSize.smaller
+                                            color: Appearance.colors.colOnSecondaryContainer
+                                            text: row.info?.date ?? row.shownTime.isoDate
+                                        }
+                                    }
                                 }
-                                contentItem: RowLayout {
-                                    spacing: 4
-                                    MaterialSymbol {
-                                        text: "calendar_month"
-                                        iconSize: Appearance.font.pixelSize.smaller
-                                        color: Appearance.colors.colOnSecondaryContainer
-                                    }
-                                    StyledText {
-                                        font.pixelSize: Appearance.font.pixelSize.smaller
-                                        color: Appearance.colors.colOnSecondaryContainer
-                                        text: row.info?.date ?? root.manualDate
-                                    }
+                                StyledText {
+                                    id: subtitle
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                    color: row.subtextColor
+                                    text: root.adding ? [row.modelData.detail, row.zone.replace(/_/g, " ")].filter(s => s).join("  •  ")
+                                        : row.info ? [row.timeEditable ? "" : row.info.date, /^[A-Za-z]/.test(row.info.abbrev) ? row.info.abbrev : "", row.zone ? root.diffText(row.zone) : ""].filter(s => s).join("  •  ") : ""
                                 }
                             }
                         }
@@ -430,7 +448,7 @@ Item {
                         implicitHeight: timeFields.implicitHeight
                         Rectangle {
                             readonly property bool focused: hourField.activeFocus || minuteField.activeFocus
-                            visible: row.editing
+                            visible: row.timeEditable
                             anchors.fill: parent
                             anchors.leftMargin: -5
                             anchors.rightMargin: -5
@@ -447,9 +465,10 @@ Item {
                             spacing: 0
                             TimeField {
                                 id: hourField
-                                value: root.manual ? root.manualHour : row.shownTime[0]
+                                value: row.shownTime.hour
                                 max: 23
-                                onEdited: v => root.manualHour = v
+                                color: row.textColor
+                                onEdited: v => root.edit(row.zone, { hour: v })
                                 KeyNavigation.tab: minuteField
                             }
                             StyledText {
@@ -459,9 +478,10 @@ Item {
                             }
                             TimeField {
                                 id: minuteField
-                                value: root.manual ? root.manualMinute : row.shownTime[1]
+                                value: row.shownTime.minute
                                 max: 59
-                                onEdited: v => root.manualMinute = v
+                                color: row.textColor
+                                onEdited: v => root.edit(row.zone, { minute: v })
                             }
                         }
                     }
@@ -569,9 +589,10 @@ Item {
 
         ObsidianDatePicker {
             id: datePicker
+            property string zone // Row the picked date is for
             anchors.centerIn: parent
             onPicked: date => {
-                if (date) root.manualDate = date; // "" is its Clear button, nothing to clear here
+                if (date) root.edit(zone, { isoDate: date }); // "" is its Clear button, nothing to clear here
                 root.pickerOpen = false;
             }
             onDismissed: root.pickerOpen = false
@@ -590,15 +611,18 @@ Item {
         text: root.pad(value)
         font.pixelSize: Appearance.font.pixelSize.huge
         font.hintingPreference: Font.PreferDefaultHinting // Same as StyledText, so the time looks like the other rows'
-        color: Appearance.colors.colOnPrimaryContainer
         // The default secondary-container tint barely shows on the Local row's primary container
         selectionColor: Appearance.colors.colPrimary
         selectedTextColor: Appearance.m3colors.m3onPrimary
 
         onActiveFocusChanged: if (activeFocus) selectAll()
+        // Leaving another row's field recalculates this one just after it got focus, and new text drops the selection
+        onValueChanged: Qt.callLater(() => {
+            if (field.activeFocus) field.selectAll();
+        })
         onEditingFinished: {
-            const n = parseInt(text);
-            if (!isNaN(n)) edited(Math.min(n, max));
+            const n = Math.min(parseInt(text), max);
+            if (!isNaN(n) && n !== value) edited(n);
             text = Qt.binding(() => root.pad(value));
             focus = false;
         }
