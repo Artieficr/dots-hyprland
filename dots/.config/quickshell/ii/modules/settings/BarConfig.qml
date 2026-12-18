@@ -244,6 +244,20 @@ ContentPage {
                 }
             }
         }
+        ConfigRow {
+            uniform: true
+            ConfigSwitch {
+                buttonIcon: "radio_button_checked"
+                text: Translation.tr("Recording indicator")
+                checked: Config.options.bar.utilButtons.showRecordingIndicator
+                onCheckedChanged: {
+                    Config.options.bar.utilButtons.showRecordingIndicator = checked;
+                }
+            }
+            Item {
+                Layout.fillWidth: true
+            }
+        }
     }
 
     ContentSection {

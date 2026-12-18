@@ -262,6 +262,7 @@ Singleton {
                     property bool showPerformanceProfileToggle: false
                     property bool showScreenRecord: false
                     property bool showCloudflareWarpToggle: false
+                    property bool showRecordingIndicator: true
                 }
                 property JsonObject workspaces: JsonObject {
                     property bool monochromeIcons: true
